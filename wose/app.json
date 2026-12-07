@@ -1,0 +1,28 @@
+﻿{
+  "expo": {
+    "scheme": "wose",
+    "name": "Wose",
+    "slug": "wose",
+    "version": "1.0.0",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "orientation": "portrait",
+    "backgroundColor": "#F2E6D3",
+    "android": {
+      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
+      "package": "app.wose.mobile",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-foreground.png",
+        "monochromeImage": "./assets/adaptive-monochrome.png",
+        "backgroundColor": "#F2E6D3"
+      }
+    },
+    "plugins": [
+      ["expo-dev-client", { "showMenuAtLaunch": false, "skipOnboarding": true }],
+      "expo-router",
+      ["expo-camera", { "cameraPermission": "Wose uses the camera to scan token QR codes." }],
+      ["expo-splash-screen", { "image": "./assets/adaptive-foreground.png", "backgroundColor": "#F2E6D3", "imageWidth": 220 }]
+    ]
+  }
+}
+

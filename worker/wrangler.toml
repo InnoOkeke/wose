@@ -1,0 +1,20 @@
+﻿name = "wose-proxy"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+# Risk-check thresholds. Tune here, no code change needed.
+# The CoinGecko key is a secret: `wrangler secret put COINGECKO_API_KEY`
+[vars]
+COINGECKO_BASE_URL = "https://pro-api.coingecko.com/api/v3"
+CG_NETWORK = "solana"
+LIQUIDITY_WARN_USD = "50000"
+LIQUIDITY_DANGER_USD = "5000"
+TOP10_WARN_PCT = "40"
+TOP10_DANGER_PCT = "70"
+TOP1_WARN_PCT = "10"
+TOP1_DANGER_PCT = "30"
+POOL_AGE_WARN_HOURS = "72"
+POOL_AGE_DANGER_HOURS = "6"
+SELL_WARN_RATIO = "0.6"
+SELL_DANGER_RATIO = "0.8"
+JUPITER_BASE_URL = "https://api.jup.ag/swap/v2"
