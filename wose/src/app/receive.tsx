@@ -16,6 +16,7 @@ import { API_URL, SOL_MINT } from '../lib/config'
 import { money, useCurrency } from '../lib/currency'
 import { amount as fmtAmount, shortAddress } from '../lib/format'
 import { useAsync } from '../lib/hooks'
+import { writeLinkToTag } from '../lib/nfc'
 import { checkPayment, PayStatus } from '../lib/payVerify'
 import { useProfile } from '../lib/profile'
 import { blinkQr, blinkWebLink, buildPayBlinkUrl, buildPayUrl, newReference } from '../lib/solanaPay'
@@ -51,6 +52,7 @@ export default function Receive() {
   const [req, setReq] = useState<Request | null>(null)
   const [status, setStatus] = useState<PayStatus>({ state: 'waiting' })
   const [pollError, setPollError] = useState<string | null>(null)
+  const [nfc, setNfc] = useState<'idle' | 'writing' | 'done' | string>('idle')
   const timer = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const rate = useAsync(() => api.usdcIn(currency as string), [currency], !!currency)
@@ -147,6 +149,26 @@ export default function Receive() {
                 <Row divider title="View on Solscan" chevron onPress={() => void WebBrowser.openBrowserAsync(`https://solscan.io/tx/${status.signature}`)} />
               ) : null}
             </Group>
+            {status.state === 'waiting' ? (
+              <View style={{ paddingHorizontal: GUTTER, marginBottom: 8 }}>
+                <Button
+                  title={nfc === 'writing' ? 'Hold an NFC tag to your phone…' : nfc === 'done' ? 'Written. Tap the tag to pay' : 'Write to NFC tag'}
+                  kind="tinted"
+                  icon="radio-outline"
+                  busy={nfc === 'writing'}
+                  onPress={() => {
+                    setNfc('writing')
+                    writeLinkToTag(req.url)
+                      .then(() => {
+                        setNfc('done')
+                        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+                      })
+                      .catch((e) => setNfc(formatError(e)))
+                  }}
+                />
+                {nfc !== 'idle' && nfc !== 'writing' && nfc !== 'done' ? <Text style={styles.error}>{nfc}</Text> : null}
+              </View>
+            ) : null}
             <GroupFooter text={`Anyone can scan this with Wose and pay with any token they hold. It arrives here as ${req.token.symbol}. Other Solana Pay wallets pay ${req.token.symbol} directly. The Blink works in any blink-enabled wallet or link.`} />
 
             <View style={styles.actions}>
@@ -157,6 +179,7 @@ export default function Receive() {
                 style={{ flex: 1 }}
                 onPress={() => {
                   setReq(null)
+                  setNfc('idle')
                   setAmountText('')
                   setNote('')
                 }}

@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Button, GUTTER, NavBar, Tap } from '../components/primitives'
 import { extractAddress } from '../lib/address'
 import { isBlinkUrl } from '../lib/blink'
+import { listenForLinks } from '../lib/nfc'
 import { isPayUrl } from '../lib/solanaPay'
 import { colors, type } from '../theme'
 
@@ -34,6 +35,14 @@ export default function Scan() {
     loop.start()
     return () => loop.stop()
   }, [line])
+
+  // NFC: holding a payment tag or sticker to the phone works like scanning its QR.
+  useEffect(() => {
+    let stop: (() => void) | null = null
+    void listenForLinks((link) => found(link), setMessage).then((s) => (stop = s))
+    return () => stop?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   function found(text: string) {
     if (handled.current) return
@@ -112,7 +121,7 @@ export default function Scan() {
           <View style={styles.shade} />
         </View>
         <View style={[styles.shade, { alignItems: 'center', paddingTop: 28, paddingHorizontal: 32 }]}>
-          <Text style={styles.hint}>Scan a token or payment QR</Text>
+          <Text style={styles.hint}>Scan a QR or tap an NFC payment tag</Text>
           {message ? <Text style={styles.msg}>{message}</Text> : null}
         </View>
       </View>

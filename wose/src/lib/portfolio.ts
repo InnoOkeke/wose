@@ -16,22 +16,20 @@ export interface Holding extends Balance {
 export function useHoldings() {
   const { account, client } = useMobileWallet()
   const owner = account?.address
-  return useAsync(
-    async () => {
-      if (!owner) return null
-      const [balances, sol] = await Promise.all([allBalances(client.rpc as unknown as Rpc, owner), api.sol()])
-      const infos = await tokensBatched(balances.map((b) => b.mint))
-      const holdings: Holding[] = balances.map((b) => {
-        const info = infos.get(b.mint) ?? null
-        const p = info?.priceUsd ? Number(info.priceUsd) : null
-        return { ...b, info, value: p !== null ? b.amount * p : null, change: b.mint === SOL_MINT ? sol.change24h : (info?.change24h ?? null) }
-      })
-      holdings.sort((a, b) => (b.value ?? -1) - (a.value ?? -1))
-      return holdings
-    },
-    [owner, client],
-    !!owner,
-  )
+  return useAsync(async () => (owner ? loadHoldings(client.rpc as unknown as Rpc, owner) : null), [owner, client], !!owner)
+}
+
+// Holdings of any wallet, priced with CoinGecko. Also used by the home-screen widget.
+export async function loadHoldings(rpc: Rpc, owner: string): Promise<Holding[]> {
+  const [balances, sol] = await Promise.all([allBalances(rpc, owner as never), api.sol()])
+  const infos = await tokensBatched(balances.map((b) => b.mint))
+  const holdings: Holding[] = balances.map((b) => {
+    const info = infos.get(b.mint) ?? null
+    const p = info?.priceUsd ? Number(info.priceUsd) : null
+    return { ...b, info, value: p !== null ? b.amount * p : null, change: b.mint === SOL_MINT ? sol.change24h : (info?.change24h ?? null) }
+  })
+  holdings.sort((a, b) => (b.value ?? -1) - (a.value ?? -1))
+  return holdings
 }
 
 export interface Summary {

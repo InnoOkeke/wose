@@ -57,7 +57,9 @@
           "color": "#202429"
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      ["react-native-nfc-manager", { "nfcPermission": "Wose uses NFC to share and read payment requests." }],
+      ["react-native-android-widget", { "widgets": [{ "name": "Wose", "label": "Wose", "description": "Your wallet and watchlist with live CoinGecko prices", "minWidth": "250dp", "minHeight": "180dp", "targetCellWidth": 4, "targetCellHeight": 3, "resizeMode": "horizontal|vertical", "previewImage": "./assets/icon.png", "updatePeriodMillis": 1800000 }] }], ["expo-location", { "locationWhenInUsePermission": "Wose uses your location to pick your country for buying and selling crypto." }]
     ],
     "extra": {
       "router": {

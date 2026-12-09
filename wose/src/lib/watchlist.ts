@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useEffect, useState } from 'react'
+import { updateWidget } from '../widget/data'
 
 const KEY = 'wose.watchlist.v1'
 
@@ -23,6 +24,7 @@ export async function toggleWatch(mint: string): Promise<boolean> {
   const list = await read()
   const has = list.includes(mint)
   await write(has ? list.filter((m) => m !== mint) : [mint, ...list])
+  updateWidget()
   return !has
 }
 

@@ -11,7 +11,9 @@ import {
   PlusJakartaSans_700Bold,
   PlusJakartaSans_800ExtraBold,
 } from '@expo-google-fonts/plus-jakarta-sans'
-import { AppIdentity, createSolanaMainnet, MobileWalletProvider } from '@wallet-ui/react-native-kit'
+import { AppIdentity, createSolanaMainnet, MobileWalletProvider, useMobileWallet } from '@wallet-ui/react-native-kit'
+import AsyncStorage from '@react-native-async-storage/async-storage'
+import { updateWidget, WIDGET_WALLET_KEY } from '../widget/data'
 import { useFonts } from 'expo-font'
 import * as Notifications from 'expo-notifications'
 import { Stack, useRouter } from 'expo-router'
@@ -69,6 +71,7 @@ export default function Layout() {
   return (
     <SafeAreaProvider>
       <MobileWalletProvider cluster={cluster} identity={identity}>
+        <WidgetSync />
         <StatusBar style={isDark ? "light" : "dark"} />
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg }, animation: 'slide_from_right' }}>
           <Stack.Screen name="(tabs)" />
@@ -93,4 +96,14 @@ export default function Layout() {
       </MobileWalletProvider>
     </SafeAreaProvider>
   )
+}
+
+// Keeps the home-screen widget pointed at the connected wallet.
+function WidgetSync() {
+  const { account } = useMobileWallet()
+  const address = account?.address ?? null
+  useEffect(() => {
+    void (address ? AsyncStorage.setItem(WIDGET_WALLET_KEY, address) : AsyncStorage.removeItem(WIDGET_WALLET_KEY)).then(updateWidget)
+  }, [address])
+  return null
 }

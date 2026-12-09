@@ -1,11 +1,12 @@
 import { Ionicons } from '@expo/vector-icons'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { useMemo, useState } from 'react'
+import * as Location from 'expo-location'
+import { useEffect, useMemo, useState } from 'react'
 import { FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { EmptyState, ErrorState, GUTTER, Group, GroupFooter, GroupHeader, groupItem, IconName, NavBar, Row, RowSkeleton, SearchField, Separator } from '../../components/primitives'
 import { api, RampMethod, RampMode, RampProvider } from '../../lib/api'
-import { COUNTRY_CODES, countryName } from '../../lib/countries'
+import { COUNTRIES, COUNTRY_CODES, countryName } from '../../lib/countries'
 import { useAsync } from '../../lib/hooks'
 import { colors, font, radius, type } from '../../theme'
 
@@ -30,6 +31,32 @@ export default function Ramp() {
   const [country, setCountry] = useState<string | null>(null)
   const [method, setMethod] = useState<RampMethod | null>(null)
   const [picker, setPicker] = useState(false)
+  const [located, setLocated] = useState<'idle' | 'finding' | 'found' | string>('idle')
+
+  // Fill in the country from the phone's location, if the user allows it. They can still change it.
+  useEffect(() => {
+    let live = true
+    void (async () => {
+      try {
+        const perm = await Location.requestForegroundPermissionsAsync()
+        if (!perm.granted) return
+        setLocated('finding')
+        const pos = (await Location.getLastKnownPositionAsync()) ?? (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Lowest }))
+        const [place] = await Location.reverseGeocodeAsync(pos.coords)
+        const code = place?.isoCountryCode?.toUpperCase()
+        if (!live) return
+        if (code && code in COUNTRIES) {
+          setCountry((c) => c ?? code)
+          setLocated('found')
+        } else setLocated('Could not tell your country from your location.')
+      } catch (e) {
+        if (live) setLocated(e instanceof Error ? e.message : 'Location is unavailable.')
+      }
+    })()
+    return () => {
+      live = false
+    }
+  }, [])
 
   // A provider fits when it supports this direction, token and country. Unknown coverage counts as a fit.
   const fits = (p: RampProvider) =>
@@ -61,8 +88,9 @@ export default function Ramp() {
 
         <GroupHeader title="Country" />
         <Group>
-          <Row icon="location-outline" title={country ? countryName(country) : 'Choose your country'} chevron onPress={() => setPicker(true)} />
+          <Row icon="location-outline" title={country ? countryName(country) : located === 'finding' ? 'Finding your country…' : 'Choose your country'} chevron onPress={() => setPicker(true)} />
         </Group>
+        {located === 'found' && country ? <GroupFooter text="From your location. Tap to change." /> : located !== 'idle' && located !== 'finding' && located !== 'found' ? <GroupFooter text={located} /> : null}
 
         {token && country ? (
           <>
