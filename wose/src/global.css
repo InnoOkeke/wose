@@ -1,14 +1,2 @@
-﻿@import 'tailwindcss';
+@import 'tailwindcss';
 @import 'uniwind';
-
-@theme {
-  --color-sand-50: #faf4ea;
-  --color-sand-100: #f2e6d3;
-  --color-sand-200: #e6d3b6;
-  --color-sand-300: #d4bb96;
-  --color-clay-500: #c4572f;
-  --color-clay-600: #a84826;
-  --color-clay-700: #873a1f;
-  --color-ink: #3a2a20;
-  --color-ink-soft: #7a6454;
-}

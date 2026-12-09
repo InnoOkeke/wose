@@ -8,3 +8,17 @@ node_modules/
 *.tmp
 .DS_Store
 
+
+# Private: agent config, session notes, dev captures, credentials
+.kiro/
+SESSION-HANDOFF.md
+screenshots/
+.agents/tasks/
+*.jks
+*.keystore
+*.p12
+*.pem
+google-services.json
+GoogleService-Info.plist
+*service-account*.json
+wose-fcm.json

@@ -1,4 +1,4 @@
-﻿import { isAddress } from '@solana/kit'
+import { isAddress } from '@solana/kit'
 
 // Pulls a Solana address out of a QR payload or pasted text.
 // Handles a bare address, a solana: URI, or a URL that contains one.

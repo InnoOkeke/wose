@@ -1,4 +1,27 @@
-﻿export interface Env {
+import { copycatFinding, devHoldingFinding, Finding, FindingGroup, FindingLevel, GuardEnv, GuardError, GuardLevel, mintFindings, readMint, shortfallFinding, simulate, tradeFindings } from './guard'
+import { AlertError, AlertsEnv, createAlert, deleteAlert, listAlerts, runAlerts } from './alerts'
+import { FlowEnv, poolFlow, recordLiquidity } from './flow'
+import { fiatCurrencies, usdcIn } from './fiat'
+import { walletPnl } from './pnl'
+import { sectorCoins, sectors } from './sectors'
+import { validAccounts, walletHealth } from './health'
+import { n, ohlcvToSeries, poolsToRows, TIMEFRAMES } from './markets'
+import { commodities, discover, news } from './discover'
+import { blinkTransaction, resolveBlink, sendSigned, serveSelf } from './blink'
+import { ACTION_CORS, ACTIONS_JSON, buildPay, describePay } from './payblink'
+import { ICON_PNG_BASE64 } from './icon'
+import { pickerLists, PickerEnv } from './picker'
+import { rampProviders, rampQuote, rampSession } from './ramp'
+import { earn, EarnEnv } from './earn'
+import { earnTx } from './earntx'
+
+export interface Env extends GuardEnv, AlertsEnv, FlowEnv, PickerEnv, EarnEnv {
+  COMMODITIES_CATEGORY: string
+  DISCOVER_TOP: string
+  USDC_COIN_ID: string
+  SECTOR_MIN_MCAP_USD: string
+  LOCKED_LIQ_OK_PCT: string
+  STOCKS_CATEGORY: string
   COINGECKO_API_KEY: string
   COINGECKO_BASE_URL: string
   CG_NETWORK: string
@@ -59,7 +82,7 @@ async function cg<T>(env: Env, path: string): Promise<T> {
     headers: { 'x-cg-pro-api-key': env.COINGECKO_API_KEY, accept: 'application/json' },
     cf: { cacheTtl: 30, cacheEverything: true },
   })
-  if (res.status === 404) throw new HttpError(404, 'CoinGecko has no onchain data for this token')
+  if (res.status === 404) throw new HttpError(404, 'CoinGecko has no data for this request')
   if (!res.ok) {
     const text = await res.text()
     throw new HttpError(res.status === 429 ? 429 : 502, `CoinGecko ${res.status}: ${text.slice(0, 300)}`)
@@ -95,18 +118,126 @@ async function tokens(env: Env, addresses: string) {
   if (!list.length) throw new HttpError(400, 'addresses is required')
   if (list.length > 30) throw new HttpError(400, 'At most 30 addresses per request')
   if (!list.every((a) => BASE58.test(a))) throw new HttpError(400, 'One or more addresses are not valid Solana addresses')
-  const res = await cg<any>(env, `/onchain/networks/${env.CG_NETWORK}/tokens/multi/${list.join(',')}`)
+  const res = await cg<any>(env, `/onchain/networks/${env.CG_NETWORK}/tokens/multi/${list.join(',')}?include=top_pools`)
+  const pools = new Map<string, any>()
+  for (const inc of res.included ?? []) if (inc.type === 'pool') pools.set(inc.id, inc)
   return {
-    tokens: (res.data ?? []).map((t: any) => ({
-      address: t.attributes.address,
-      name: t.attributes.name,
-      symbol: t.attributes.symbol,
-      decimals: t.attributes.decimals,
-      imageUrl: t.attributes.image_url ?? null,
-      priceUsd: t.attributes.price_usd ?? null,
+    tokens: (res.data ?? []).map((t: any) => {
+      // 24h change is only meaningful when this token is the base token of its top pool.
+      const topId = t.relationships?.top_pools?.data?.[0]?.id
+      const top = topId ? pools.get(topId) : null
+      const isBase = top?.relationships?.base_token?.data?.id === t.id
+      return {
+        address: t.attributes.address,
+        name: t.attributes.name,
+        symbol: t.attributes.symbol,
+        decimals: t.attributes.decimals,
+        imageUrl: t.attributes.image_url && t.attributes.image_url !== 'missing.png' ? t.attributes.image_url : null,
+        priceUsd: t.attributes.price_usd ?? null,
+        change24h: isBase ? n(top.attributes?.price_change_percentage?.h24) : null,
+        marketCapUsd: n(t.attributes.market_cap_usd),
+        topPool: top?.attributes?.address ?? null,
+      }
+    }),
+    attribution: 'Data provided by CoinGecko',
+  }
+}
+
+async function markets(env: Env, list: string, page: string) {
+  if (!/^[1-9]\d?$/.test(page)) throw new HttpError(400, 'page must be 1-99')
+  const path =
+    list === 'trending'
+      ? `trending_pools?include=base_token,dex&page=${page}`
+      : list === 'new'
+        ? `new_pools?include=base_token,dex&page=${page}`
+        : list === 'top'
+          ? `pools?include=base_token,dex&page=${page}&sort=h24_volume_usd_desc`
+          : null
+  if (!path) throw new HttpError(400, 'list must be trending, new or top')
+  const res = await cg<any>(env, `/onchain/networks/${env.CG_NETWORK}/${path}`)
+  return { rows: flagRows(env, poolsToRows(res)), attribution: 'Data provided by CoinGecko' }
+}
+
+// Marks each row's liquidity with the same thresholds the safety check uses.
+function flagRows(env: Env, rows: ReturnType<typeof poolsToRows>) {
+  const warn = num(env, 'LIQUIDITY_WARN_USD')
+  const danger = num(env, 'LIQUIDITY_DANGER_USD')
+  return rows.map((r) => ({
+    ...r,
+    liquidityLevel: (r.liquidityUsd === null ? 'unknown' : low(r.liquidityUsd, warn, danger)) as Level,
+  }))
+}
+
+async function search(env: Env, q: string) {
+  const query = q.trim()
+  if (query.length < 2 || query.length > 64) throw new HttpError(400, 'Search query must be 2 to 64 characters')
+  const res = await cg<any>(
+    env,
+    `/onchain/search/pools?query=${encodeURIComponent(query)}&network=${env.CG_NETWORK}&include=base_token,dex`,
+  )
+  return { rows: flagRows(env, poolsToRows(res)), attribution: 'Data provided by CoinGecko' }
+}
+
+async function chart(env: Env, pool: string, token: string, tf: string) {
+  if (!BASE58.test(pool) || !BASE58.test(token)) throw new HttpError(400, 'pool and token must be Solana addresses')
+  const cfg = TIMEFRAMES[tf]
+  if (!cfg) throw new HttpError(400, `tf must be one of ${Object.keys(TIMEFRAMES).join(', ')}`)
+  const res = await cg<any>(
+    env,
+    `/onchain/networks/${env.CG_NETWORK}/pools/${pool}/ohlcv/${cfg.timeframe}?aggregate=${cfg.aggregate}&limit=${cfg.limit}&currency=usd&token=${token}`,
+  )
+  return { tf, points: ohlcvToSeries(res), attribution: 'Data provided by CoinGecko' }
+}
+
+async function stocks(env: Env) {
+  const res = await cg<any[]>(
+    env,
+    `/coins/markets?vs_currency=usd&category=${encodeURIComponent(env.STOCKS_CATEGORY)}&order=market_cap_desc&per_page=100&page=1&sparkline=true&price_change_percentage=24h,7d`,
+  )
+  return {
+    stocks: res.map((c) => ({
+      id: c.id,
+      name: c.name,
+      symbol: String(c.symbol).toUpperCase(),
+      imageUrl: c.image ?? null,
+      priceUsd: n(c.current_price),
+      change24h: n(c.price_change_percentage_24h_in_currency),
+      change7d: n(c.price_change_percentage_7d_in_currency),
+      marketCapUsd: n(c.market_cap),
+      volume24h: n(c.total_volume),
+      sparkline: (c.sparkline_in_7d?.price ?? []).filter((x: unknown) => Number.isFinite(x)),
     })),
     attribution: 'Data provided by CoinGecko',
   }
+}
+
+async function coin(env: Env, id: string) {
+  if (!/^[a-z0-9-]{1,100}$/.test(id)) throw new HttpError(400, 'Invalid coin id')
+  const c = await cg<any>(
+    env,
+    `/coins/${id}?localization=false&tickers=false&market_data=true&community_data=false&developer_data=false&sparkline=false`,
+  )
+  const mint = c.platforms?.[env.CG_NETWORK] || null
+  return {
+    id: c.id,
+    name: c.name,
+    symbol: String(c.symbol).toUpperCase(),
+    imageUrl: c.image?.large ?? null,
+    mint,
+    marketPriceUsd: n(c.market_data?.current_price?.usd),
+    change24h: n(c.market_data?.price_change_percentage_24h),
+    marketCapUsd: n(c.market_data?.market_cap?.usd),
+    volume24h: n(c.market_data?.total_volume?.usd),
+    description: (c.description?.en ?? '').replace(/<[^>]+>/g, '').trim() || null,
+    homepage: c.links?.homepage?.find((u: string) => !!u) ?? null,
+    categories: c.categories ?? [],
+    attribution: 'Data provided by CoinGecko',
+  }
+}
+
+async function solPrice(env: Env) {
+  const res = await cg<any>(env, '/simple/price?ids=solana&vs_currencies=usd&include_24hr_change=true')
+  return { priceUsd: n(res.solana?.usd), change24h: n(res.solana?.usd_24h_change), attribution: 'Data provided by CoinGecko' }
 }
 
 async function jupiter(env: Env, path: string, init?: RequestInit): Promise<any> {
@@ -125,7 +256,10 @@ async function swapOrder(env: Env, q: URLSearchParams) {
   const amount = q.get('amount') ?? ''
   if (![inputMint, outputMint, taker].every((a) => BASE58.test(a))) throw new HttpError(400, 'inputMint, outputMint and taker must be Solana addresses')
   if (!/^[1-9][0-9]{0,19}$/.test(amount)) throw new HttpError(400, 'amount must be a positive integer in base units')
+  const swapMode = q.get('swapMode') ?? 'ExactIn'
+  if (swapMode !== 'ExactIn' && swapMode !== 'ExactOut') throw new HttpError(400, 'swapMode must be ExactIn or ExactOut')
   const params = new URLSearchParams({ inputMint, outputMint, amount, taker })
+  if (swapMode === 'ExactOut') params.set('swapMode', 'ExactOut')
   return jupiter(env, `/order?${params}`)
 }
 
@@ -138,9 +272,161 @@ async function swapExecute(env: Env, request: Request) {
     body: JSON.stringify({ signedTransaction: body.signedTransaction, requestId: body.requestId }),
   })
 }
+// Overall gate from findings: block beats danger beats warn.
+function gate(findings: Finding[]): GuardLevel {
+  if (findings.some((f) => f.level === 'block')) return 'block'
+  if (findings.some((f) => f.level === 'danger')) return 'danger'
+  if (findings.some((f) => f.level === 'warn')) return 'warn'
+  return 'ok'
+}
+
+const ORDER: Record<FindingLevel, number> = { block: 0, danger: 1, warn: 2, unknown: 3, ok: 4 }
+
+const GROUP_OF: Record<string, FindingGroup> = {
+  freeze: 'contract',
+  mint: 'contract',
+  permanent_delegate: 'contract',
+  transfer_fee: 'contract',
+  transfer_fee_authority: 'contract',
+  transfer_hook: 'contract',
+  default_frozen: 'contract',
+  non_transferable: 'contract',
+  paused: 'contract',
+  pausable: 'contract',
+  listing: 'contract',
+  copycat: 'contract',
+  honeypot: 'contract',
+  liquidity: 'market',
+  pool_age: 'market',
+  sell_pressure: 'market',
+  locked_liquidity: 'market',
+  top10: 'holders',
+  top1: 'holders',
+  dev_holding: 'holders',
+  simulation: 'trade',
+  shortfall: 'trade',
+  impact: 'trade',
+  size: 'trade',
+}
+
+const grouped = (f: Finding): Finding => ({ ...f, group: GROUP_OF[f.id] ?? 'contract' })
+
+// CoinGecko safety signals that the onchain mint reading replaces.
+const ONCHAIN_REPLACES = new Set(['mint_authority', 'freeze_authority', 'honeypot'])
+
+function signalTitle(s: { id: string; label: string; value: string | number | null }): string {
+  if (s.value === null) return s.label
+  const v = Number(s.value)
+  switch (s.id) {
+    case 'liquidity':
+      return `Liquidity $${v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}K` : v.toFixed(0)}`
+    case 'pool_age':
+      return `Trading for ${v < 48 ? `${v}h` : v < 24 * 365 ? `${Math.round(v / 24)}d` : `${(v / 24 / 365).toFixed(1)}y`}`
+    case 'top10':
+      return `Top 10 holders own ${v.toFixed(1)}%`
+    case 'top1':
+      return `Largest holder owns ${v.toFixed(1)}%`
+    case 'sell_pressure':
+      return `${v}% of recent volume was selling`
+    default:
+      return s.label
+  }
+}
+
+// One safety result per token: onchain contract rules, copycat check, CoinGecko market and holder
+// signals, creator holding and honeypot flag. The buy gate is computed from exactly these findings.
+async function tokenGuard(env: Env, mint: string) {
+  const [c, m] = await Promise.all([check(env, mint), readMint(env, mint)])
+  const listed = !!c.coingeckoCoinId
+  const findings: Finding[] = [...mintFindings(env, m, listed)]
+  findings.push(await copycatFinding((p) => cg(env, p), env, mint, c.symbol, c.coingeckoCoinId))
+  if (c.honeypot === 'yes') findings.push({ id: 'honeypot', level: 'block', title: 'Flagged as a honeypot', detail: 'CoinGecko flags this token as one you may not be able to sell.' })
+  for (const s of c.signals) {
+    if (ONCHAIN_REPLACES.has(s.id)) continue
+    findings.push({ id: s.id, level: s.level, title: s.level === 'unknown' ? `${s.label}: no data` : signalTitle(s), detail: s.detail })
+  }
+  const dev = devHoldingFinding(env, c.devHoldingPct)
+  if (dev) findings.push(dev)
+  // Locked liquidity, from the deepest pool. Established listed tokens rarely lock DEX liquidity, so only unlisted ones are flagged.
+  const locked = c.lockedLiquidityPct
+  if (locked !== null && !listed) {
+    findings.push(
+      locked >= num(env, 'LOCKED_LIQ_OK_PCT')
+        ? { id: 'locked_liquidity', level: 'ok', title: `% of liquidity is locked`, detail: 'Most of the pool can’t be pulled out by its creator.' }
+        : { id: 'locked_liquidity', level: 'warn', title: `Only % of liquidity is locked`, detail: 'The pool creator can withdraw the liquidity, which is how many rugs happen.' },
+    )
+  }
+  const out = findings.map(grouped).sort((a, b) => ORDER[a.level] - ORDER[b.level])
+  return {
+    mint,
+    symbol: c.symbol,
+    listed,
+    coingeckoCoinId: c.coingeckoCoinId,
+    token2022: m.isToken2022,
+    liquidityUsd: c.liquidityUsd,
+    gate: gate(out),
+    findings: out,
+    attribution: 'Data provided by CoinGecko',
+  }
+}
+
+// Pre-trade review of the exact transaction the wallet will sign.
+async function swapReview(env: Env, request: Request) {
+  const body = (await request.json().catch(() => null)) as {
+    transaction?: string
+    taker?: string
+    inputMint?: string
+    outputMint?: string
+    side?: string
+    outAmount?: string
+    priceImpact?: number | string | null
+    inUsdValue?: number | string | null
+  } | null
+  if (!body?.transaction || typeof body.transaction !== 'string') throw new HttpError(400, 'transaction is required')
+  if (![body.taker, body.inputMint, body.outputMint].every((a) => typeof a === 'string' && BASE58.test(a)))
+    throw new HttpError(400, 'taker, inputMint and outputMint must be Solana addresses')
+  if (body.side !== 'buy' && body.side !== 'sell') throw new HttpError(400, 'side must be buy or sell')
+  const taker = body.taker as string
+  const tokenMint = body.side === 'buy' ? (body.outputMint as string) : (body.inputMint as string)
+
+  const [sim, guard] = await Promise.all([simulate(env, body.transaction, taker), tokenGuard(env, tokenMint)])
+
+  const findings: Finding[] = []
+  if (!sim.ok) {
+    findings.push({
+      id: 'simulation',
+      level: 'block',
+      title: 'This swap would fail',
+      detail: `Solana rejected the transaction in simulation: ${sim.error}. ${sim.logs.filter((l) => /error|failed/i.test(l)).slice(-1)[0] ?? ''}`.trim(),
+    })
+  } else {
+    findings.push({ id: 'simulation', level: 'ok', title: 'Simulation passed', detail: 'Solana ran this exact transaction successfully without sending it.' })
+    const outMint = body.outputMint as string
+    const outChange = sim.changes.find((x) => x.mint === outMint)
+    const outDecimals = outChange?.decimals
+    const quoted = outDecimals !== undefined && body.outAmount ? Number(BigInt(body.outAmount)) / 10 ** outDecimals : null
+    const short = shortfallFinding(env, quoted, outChange ? outChange.change : null)
+    if (short) findings.push(short)
+  }
+  findings.push(
+    ...tradeFindings(env, {
+      priceImpactPct: n(body.priceImpact),
+      tradeUsd: n(body.inUsdValue),
+      liquidityUsd: guard.liquidityUsd,
+    }),
+  )
+  // Buys inherit the token's protection findings. Sells are never blocked by token rules,
+  // so a user can always try to exit; they still see the simulation result.
+  if (body.side === 'buy') findings.push(...guard.findings)
+  else findings.push(...guard.findings.filter((f) => f.level !== 'ok' && f.level !== 'unknown').map((f) => ({ ...f, level: f.level === 'block' ? ('danger' as const) : f.level })))
+  if (body.side === 'sell' && !sim.ok) findings[0].level = 'block'
+
+  const out = findings.map(grouped).sort((a, b) => ORDER[a.level] - ORDER[b.level])
+  return { gate: gate(out), simulation: sim, findings: out, attribution: 'Data provided by CoinGecko' }
+}
+
 async function check(env: Env, mint: string) {
-  const n = env.CG_NETWORK
-  const t = `/onchain/networks/${n}/tokens/${mint}`
+  const t = `/onchain/networks/${env.CG_NETWORK}/tokens/${mint}`
 
   const [token, info, holders, pools, trades] = await Promise.all([
     cg<any>(env, t),
@@ -273,8 +559,31 @@ async function check(env: Env, mint: string) {
     volume24hUsd: ta.volume_usd?.h24 ?? null,
     liquidityUsd: Number.isFinite(liquidity) ? liquidity : null,
     gtScore: ia.gt_score ?? null,
+    coingeckoCoinId: ta.coingecko_coin_id ?? null,
+    devHoldingPct: n(ia.developer_holding_percentage),
+    honeypot: ia.is_honeypot ?? null,
+    lockedLiquidityPct: (() => {
+      const deepest = poolList
+        .filter((p) => n(p.attributes?.reserve_in_usd) !== null)
+        .sort((a, b) => (n(b.attributes.reserve_in_usd) as number) - (n(a.attributes.reserve_in_usd) as number))[0]
+      return deepest ? n(deepest.attributes.locked_liquidity_percentage) : null
+    })(),
     verdict: overall,
     signals,
+    chartPool:
+      poolList
+        .filter((p) => n(p.attributes?.reserve_in_usd) !== null && p.attributes?.address)
+        .sort((a, b) => (n(b.attributes.reserve_in_usd) as number) - (n(a.attributes.reserve_in_usd) as number))[0]
+        ?.attributes.address ?? null,
+    change24h: (() => {
+      const p = poolList.find((x) => x.relationships?.base_token?.data?.id === token.data.id)
+      return p ? n(p.attributes?.price_change_percentage?.h24) : null
+    })(),
+    holderCount: n(ia.holders?.count),
+    description: ia.description || null,
+    websites: ia.websites ?? [],
+    twitter: ia.twitter_handle ?? null,
+    telegram: ia.telegram_handle ?? null,
     topPools: poolList.slice(0, 5).map((p) => ({
       address: p.attributes.address,
       name: p.attributes.name,
@@ -286,11 +595,47 @@ async function check(env: Env, mint: string) {
 }
 
 export default {
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil(
+      runAlerts((p) => cg(env, p), env).then(
+        (r) => console.log('alerts', JSON.stringify(r)),
+        (e) => console.error('alerts failed', e instanceof Error ? e.message : e),
+      ),
+    )
+    ctx.waitUntil(
+      recordLiquidity((p) => cg(env, p), env).then(
+        (r) => console.log('liquidity', JSON.stringify(r)),
+        (e) => console.error('liquidity failed', e instanceof Error ? e.message : e),
+      ),
+    )
+  },
+
   async fetch(request: Request, env: Env): Promise<Response> {
     try {
       const url = new URL(request.url)
+      serveSelf(url.origin, (r) => this.fetch(r, env))
 
       if (url.pathname === '/health') return json({ ok: true })
+
+      // Payment requests as blinks. Action clients are browsers and wallets, so CORS is open and errors use { message }.
+      if (url.pathname === '/actions.json' || url.pathname === '/a/icon.png' || url.pathname === '/a/pay') {
+        const act = (body: BodyInit, type: string, status = 200) => new Response(body, { status, headers: { ...ACTION_CORS, 'content-type': type, 'cache-control': 'no-store' } })
+        const actJson = (body: unknown, status = 200) => act(JSON.stringify(body), 'application/json', status)
+        if (request.method === 'OPTIONS') return act('', 'text/plain', 204)
+        try {
+          if (url.pathname === '/actions.json') return actJson(ACTIONS_JSON)
+          if (url.pathname === '/a/icon.png') {
+            const bin = Uint8Array.from(atob(ICON_PNG_BASE64), (c) => c.charCodeAt(0))
+            return act(bin, 'image/png')
+          }
+          if (request.method === 'GET') return actJson(await describePay((p) => cg(env, p), env.CG_NETWORK, url.origin, url.searchParams))
+          requireMethod(request, 'POST')
+          return actJson(await buildPay(env, url.searchParams, await request.json().catch(() => null)))
+        } catch (e) {
+          const status = e instanceof HttpError || e instanceof GuardError ? e.status : 500
+          return actJson({ message: e instanceof Error ? e.message : 'Unexpected error' }, status)
+        }
+      }
 
       if (url.pathname === '/v1/tokens') {
         requireMethod(request, 'GET')
@@ -307,7 +652,115 @@ export default {
         return json(await swapExecute(env, request))
       }
 
+      if (url.pathname === '/v1/swap/review') {
+        requireMethod(request, 'POST')
+        return json(await swapReview(env, request))
+      }
+
+      if (url.pathname === '/v1/blink/transaction') {
+        requireMethod(request, 'POST')
+        return json(await blinkTransaction(env, await request.json().catch(() => null)))
+      }
+
+      if (url.pathname === '/v1/earn/tx') {
+        requireMethod(request, 'POST')
+        return json(await earnTx((p) => cg(env, p), env, await request.json().catch(() => null)))
+      }
+
+      if (url.pathname === '/v1/ramp/quote') {
+        requireMethod(request, 'POST')
+        return json(await rampQuote(env as never, await request.json().catch(() => null)))
+      }
+
+      if (url.pathname === '/v1/ramp/session') {
+        requireMethod(request, 'POST')
+        return json(await rampSession(env as never, await request.json().catch(() => null)))
+      }
+
+      if (url.pathname === '/v1/blink/send') {
+        requireMethod(request, 'POST')
+        return json(await sendSigned(env, await request.json().catch(() => null)))
+      }
+
+      if (url.pathname === '/v1/alerts') {
+        if (request.method === 'POST') return json(await createAlert(env, request))
+        requireMethod(request, 'GET')
+        return json(await listAlerts(env, url.searchParams.get('pushToken') ?? ''))
+      }
+      const al = url.pathname.match(/^\/v1\/alerts\/([^/]+)$/)
+      if (al) {
+        requireMethod(request, 'DELETE')
+        return json(await deleteAlert(env, url.searchParams.get('pushToken') ?? '', al[1]))
+      }
+
+      if (url.pathname === '/v1/health') {
+        requireMethod(request, 'POST')
+        const body = (await request.json().catch(() => null)) as { owner?: string; accounts?: unknown; mints?: unknown } | null
+        if (!body?.owner || !BASE58.test(body.owner)) throw new HttpError(400, 'owner must be a Solana wallet address')
+        let accounts
+        try {
+          accounts = validAccounts(body.owner, body.accounts)
+        } catch (e) {
+          throw new HttpError(400, e instanceof Error ? e.message : 'Invalid accounts')
+        }
+        return json(await walletHealth((p) => cg(env, p), env, body.owner, accounts, body.mints))
+      }
+
+      const g = url.pathname.match(/^\/v1\/guard\/([^/]+)$/)
+      if (g) {
+        requireMethod(request, 'GET')
+        if (!BASE58.test(g[1])) throw new HttpError(400, 'Not a valid Solana token address')
+        return json(await tokenGuard(env, g[1]))
+      }
+
       requireMethod(request, 'GET')
+      const q = url.searchParams
+
+      if (url.pathname === '/v1/markets') return json(await markets(env, q.get('list') ?? '', q.get('page') ?? '1'))
+      if (url.pathname === '/v1/search') return json(await search(env, q.get('q') ?? ''))
+      if (url.pathname === '/v1/chart') return json(await chart(env, q.get('pool') ?? '', q.get('token') ?? '', q.get('tf') ?? ''))
+      if (url.pathname === '/v1/stocks') return json(await stocks(env))
+      if (url.pathname === '/v1/discover')
+        return json(await discover((p) => cg(env, p), env, (rows) => flagRows(env, rows), { liquidityDangerUsd: num(env, 'LIQUIDITY_DANGER_USD') }, num(env, 'DISCOVER_TOP')))
+      if (url.pathname === '/v1/news') {
+        const page = q.get('page') ?? '1'
+        if (!/^[1-9]\d?$/.test(page)) throw new HttpError(400, 'page must be 1-99')
+        return json(await news((p) => cg(env, p), Number(page)))
+      }
+      if (url.pathname === '/v1/ramp/providers') return json(rampProviders(env as never))
+      if (url.pathname === '/v1/earn') return json(await earn((p) => cg(env, p), env))
+      if (url.pathname === '/v1/picker') return json(await pickerLists((p) => cg(env, p), env))
+      if (url.pathname === '/v1/commodities') return json(await commodities((p) => cg(env, p), env, env.COMMODITIES_CATEGORY))
+      if (url.pathname === '/v1/sol') return json(await solPrice(env))
+      if (url.pathname === '/v1/fiat/currencies') return json(await fiatCurrencies((p) => cg(env, p)))
+      if (url.pathname === '/v1/fiat/usdc') {
+        try {
+          return json(await usdcIn((p) => cg(env, p), env.USDC_COIN_ID, (q.get('currency') ?? '').toLowerCase()))
+        } catch (e) {
+          throw new HttpError(400, e instanceof Error ? e.message : 'Invalid currency')
+        }
+      }
+      if (url.pathname === '/v1/sectors') return json(await sectors((p) => cg(env, p), num(env, 'SECTOR_MIN_MCAP_USD')))
+      const sc = url.pathname.match(/^\/v1\/sectors\/([^/]+)$/)
+      if (sc) {
+        if (!/^[a-z0-9-]{1,100}$/.test(sc[1])) throw new HttpError(400, 'Invalid category id')
+        return json(await sectorCoins((p) => cg(env, p), sc[1]))
+      }
+      if (url.pathname === '/v1/blink') return json(await resolveBlink(q.get('url') ?? ''))
+      const pn = url.pathname.match(/^\/v1\/pnl\/([^/]+)$/)
+      if (pn) {
+        if (!BASE58.test(pn[1])) throw new HttpError(400, 'Not a valid Solana wallet address')
+        return json(await walletPnl((p) => cg(env, p), env.CG_NETWORK, pn[1]))
+      }
+      if (url.pathname === '/v1/flow') {
+        const pool = q.get('pool') ?? ''
+        const token = q.get('token') ?? ''
+        if (!BASE58.test(pool) || !BASE58.test(token)) throw new HttpError(400, 'pool and token must be Solana addresses')
+        return json(await poolFlow((p) => cg(env, p), env, pool, token))
+      }
+      const c = url.pathname.match(/^\/v1\/coin\/([^/]+)$/)
+      if (c) return json(await coin(env, c[1]))
+
       const m = url.pathname.match(/^\/v1\/token\/([^/]+)\/check$/)
       if (m) {
         const mint = m[1]
@@ -317,7 +770,7 @@ export default {
 
       throw new HttpError(404, 'Not found')
     } catch (e) {
-      if (e instanceof HttpError) return json({ error: e.message }, e.status)
+      if (e instanceof HttpError || e instanceof GuardError || e instanceof AlertError) return json({ error: e.message }, e.status)
       return json({ error: e instanceof Error ? e.message : 'Unexpected error' }, 500)
     }
   },

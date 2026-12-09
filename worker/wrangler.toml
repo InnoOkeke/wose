@@ -1,6 +1,7 @@
-﻿name = "wose-proxy"
+name = "wose-proxy"
 main = "src/index.ts"
 compatibility_date = "2025-01-01"
+compatibility_flags = ["nodejs_compat"]
 
 # Risk-check thresholds. Tune here, no code change needed.
 # The CoinGecko key is a secret: `wrangler secret put COINGECKO_API_KEY`
@@ -18,3 +19,50 @@ POOL_AGE_DANGER_HOURS = "6"
 SELL_WARN_RATIO = "0.6"
 SELL_DANGER_RATIO = "0.8"
 JUPITER_BASE_URL = "https://api.jup.ag/swap/v2"
+STOCKS_CATEGORY = "xstocks-ecosystem"
+COMMODITIES_CATEGORY = "tokenized-commodities"
+PICKER_STABLES_CATEGORY = "stablecoins"
+PICKER_TOKENS_CATEGORY = "solana-ecosystem"
+PICKER_MEMES_CATEGORY = "solana-meme-coins"
+PICKER_SECTION_SIZE = "25"
+EARN_MIN_TVL_USD = "1000000"
+EARN_PER_KIND = "40"
+EARN_STAKING_CATEGORY = "liquid-staking"
+JUPITER_LEND_URL = "https://api.jup.ag/lend/v1"
+KAMINO_API_URL = "https://api.kamino.finance"
+YIELDS_URL = "https://yields.llama.fi/pools"
+PROTOCOLS_URL = "https://api.llama.fi/protocols"
+DISCOVER_TOP = "5"
+SOLANA_RPC_URL = "https://solana-rpc.publicnode.com"
+TRANSFER_FEE_WARN_BPS = "1"
+TRANSFER_FEE_BLOCK_BPS = "1000"
+DEV_HOLD_WARN_PCT = "5"
+DEV_HOLD_DANGER_PCT = "20"
+PRICE_IMPACT_WARN_PCT = "2"
+PRICE_IMPACT_DANGER_PCT = "10"
+TRADE_LIQ_WARN_PCT = "2"
+TRADE_LIQ_DANGER_PCT = "10"
+SIM_SHORTFALL_DANGER_PCT = "5"
+ALERT_MAX_PER_DEVICE = "25"
+EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send"
+WHALE_MIN_USD = "2500"
+SECTOR_MIN_MCAP_USD = "50000000"
+USDC_COIN_ID = "usd-coin"
+LIQ_SNAPSHOT_MINUTES = "10"
+LIQ_WATCH_HOURS = "24"
+LIQ_KEEP_DAYS = "7"
+LOCKED_LIQ_OK_PCT = "50"
+
+[[kv_namespaces]]
+binding = "ALERTS"
+id = "15f8990c4c0f4c1d8452878ead4aba90"
+
+[triggers]
+crons = ["*/2 * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "wose"
+database_id = "e3212760-c11a-4c5f-85c8-f2deb8425369"
+migrations_dir = "migrations"
+

@@ -1,21 +1,17 @@
-﻿import { Tabs } from 'expo-router'
+import { Tabs } from 'expo-router'
+import { TabBar } from '../../components/TabBar'
+import { colors } from '../../theme'
 
 export default function TabsLayout() {
   return (
     <Tabs
-      screenOptions={{
-        headerStyle: { backgroundColor: '#f2e6d3' },
-        headerTintColor: '#3a2a20',
-        sceneStyle: { backgroundColor: '#f2e6d3' },
-        tabBarStyle: { backgroundColor: '#faf4ea', borderTopColor: '#e6d3b6' },
-        tabBarActiveTintColor: '#c4572f',
-        tabBarInactiveTintColor: '#7a6454',
-        tabBarLabelStyle: { fontSize: 13, fontWeight: '600' },
-        tabBarIconStyle: { display: 'none' },
-      }}
+      tabBar={(props) => <TabBar {...props} />}
+      screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.bg } }}
     >
-      <Tabs.Screen name="index" options={{ title: 'Scan' }} />
-      <Tabs.Screen name="portfolio" options={{ title: 'Portfolio' }} />
+      <Tabs.Screen name="index" />
+      <Tabs.Screen name="market" />
+      <Tabs.Screen name="earn" />
+      <Tabs.Screen name="wallet" />
     </Tabs>
   )
 }

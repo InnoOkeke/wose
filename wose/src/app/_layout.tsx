@@ -1,6 +1,30 @@
-﻿import '../global.css'
-import { Stack } from 'expo-router'
+import '../global.css'
+import {
+  BricolageGrotesque_600SemiBold,
+  BricolageGrotesque_700Bold,
+  BricolageGrotesque_800ExtraBold,
+} from '@expo-google-fonts/bricolage-grotesque'
+import {
+  PlusJakartaSans_400Regular,
+  PlusJakartaSans_500Medium,
+  PlusJakartaSans_600SemiBold,
+  PlusJakartaSans_700Bold,
+  PlusJakartaSans_800ExtraBold,
+} from '@expo-google-fonts/plus-jakarta-sans'
 import { AppIdentity, createSolanaMainnet, MobileWalletProvider } from '@wallet-ui/react-native-kit'
+import { useFonts } from 'expo-font'
+import * as Notifications from 'expo-notifications'
+import { Stack, useRouter } from 'expo-router'
+import * as SplashScreen from 'expo-splash-screen'
+import { StatusBar } from 'expo-status-bar'
+import * as SystemUI from 'expo-system-ui'
+import { useEffect } from 'react'
+import { Text } from 'react-native'
+import { SafeAreaProvider } from 'react-native-safe-area-context'
+import '../lib/notifications'
+import { colors, isDark } from '../theme'
+
+void SplashScreen.preventAutoHideAsync()
 
 const rpcUrl = process.env.EXPO_PUBLIC_SOLANA_RPC_URL
 if (!rpcUrl) {
@@ -11,18 +35,62 @@ const cluster = createSolanaMainnet({ url: rpcUrl, label: 'Solana Mainnet' })
 const identity: AppIdentity = { name: 'Wose' }
 
 export default function Layout() {
+  const [loaded, error] = useFonts({
+    BricolageGrotesque_600SemiBold,
+    BricolageGrotesque_700Bold,
+    BricolageGrotesque_800ExtraBold,
+    PlusJakartaSans_400Regular,
+    PlusJakartaSans_500Medium,
+    PlusJakartaSans_600SemiBold,
+    PlusJakartaSans_700Bold,
+    PlusJakartaSans_800ExtraBold,
+  })
+
+  useEffect(() => {
+    void SystemUI.setBackgroundColorAsync(colors.bg)
+  }, [])
+
+  // Tapping an alert notification opens that token, ready to trade.
+  const router = useRouter()
+  const last = Notifications.useLastNotificationResponse()
+  useEffect(() => {
+    const mint = last?.notification.request.content.data?.mint
+    if (loaded && typeof mint === 'string') router.push({ pathname: '/token/[mint]', params: { mint } })
+  }, [last, loaded, router])
+
+  useEffect(() => {
+    if (loaded || error) void SplashScreen.hideAsync()
+  }, [loaded, error])
+
+  // Fonts are bundled with the app, so a load error means a broken build. Show it rather than hide it.
+  if (error) return <Text style={{ margin: 40 }}>Fonts failed to load: {error.message}</Text>
+  if (!loaded) return null
+
   return (
-    <MobileWalletProvider cluster={cluster} identity={identity}>
-      <Stack
-        screenOptions={{
-          headerStyle: { backgroundColor: '#f2e6d3' },
-          headerTintColor: '#3a2a20',
-          contentStyle: { backgroundColor: '#f2e6d3' },
-        }}
-      >
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="token/[mint]" options={{ title: 'Token check' }} />
-      </Stack>
-    </MobileWalletProvider>
+    <SafeAreaProvider>
+      <MobileWalletProvider cluster={cluster} identity={identity}>
+        <StatusBar style={isDark ? "light" : "dark"} />
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg }, animation: 'slide_from_right' }}>
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="token/[mint]" />
+          <Stack.Screen name="stock/[id]" />
+          <Stack.Screen name="profile" />
+          <Stack.Screen name="health" />
+          <Stack.Screen name="alerts" />
+          <Stack.Screen name="pay" />
+          <Stack.Screen name="receive" />
+        <Stack.Screen name="watchlist" />
+        <Stack.Screen name="earn/[id]" />
+        <Stack.Screen name="ramp/index" />
+        <Stack.Screen name="ramp/[provider]" />
+          <Stack.Screen name="sectors" />
+          <Stack.Screen name="sector/[id]" />
+      <Stack.Screen name="news" />
+      <Stack.Screen name="blink" />
+          <Stack.Screen name="search" options={{ animation: 'fade_from_bottom' }} />
+          <Stack.Screen name="scan" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
+        </Stack>
+      </MobileWalletProvider>
+    </SafeAreaProvider>
   )
 }

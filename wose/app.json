@@ -1,28 +1,74 @@
-﻿{
+{
   "expo": {
     "scheme": "wose",
     "name": "Wose",
     "slug": "wose",
     "version": "1.0.0",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "orientation": "portrait",
-    "backgroundColor": "#F2E6D3",
+    "backgroundColor": "#EDEFF2",
     "android": {
-      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
       "package": "app.wose.mobile",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-foreground.png",
         "monochromeImage": "./assets/adaptive-monochrome.png",
-        "backgroundColor": "#F2E6D3"
-      }
+        "backgroundColor": "#EDEFF2"
+      },
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
+      ],
+      "googleServicesFile": "./google-services.json"
     },
     "plugins": [
-      ["expo-dev-client", { "showMenuAtLaunch": false, "skipOnboarding": true }],
+      [
+        "expo-dev-client",
+        {
+          "showMenuAtLaunch": false,
+          "skipOnboarding": true
+        }
+      ],
       "expo-router",
-      ["expo-camera", { "cameraPermission": "Wose uses the camera to scan token QR codes." }],
-      ["expo-splash-screen", { "image": "./assets/adaptive-foreground.png", "backgroundColor": "#F2E6D3", "imageWidth": 220 }]
-    ]
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Wose uses the camera to scan token QR codes."
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/adaptive-foreground.png",
+          "backgroundColor": "#EDEFF2",
+          "imageWidth": 220
+        }
+      ],
+      "expo-image",
+      "expo-web-browser",
+      "expo-font",
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "alerts",
+          "color": "#202429"
+        }
+      ],
+      "expo-sharing"
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "f62a1c7d-cd84-4711-a627-59b656548c5a"
+      }
+    },
+    "owner": "polimaf"
   }
 }
-

@@ -41,3 +41,10 @@ app-example
 # generated native folders
 /ios
 /android
+
+# Firebase client config (keep out of the repo)
+google-services.json
+
+# Service account keys (never commit)
+*firebase-adminsdk*.json
+*service-account*.json
