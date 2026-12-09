@@ -22,3 +22,5 @@ google-services.json
 GoogleService-Info.plist
 *service-account*.json
 wose-fcm.json
+.agents/
+wose/.agents/
