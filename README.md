@@ -1,125 +1,68 @@
 # Wose
 
-Check any Solana token before you buy it. Scan a token QR code or paste an address, get a plain-English risk check built from CoinGecko onchain data, then buy it with SOL through your mobile wallet.
+Wose is a native Android app for the Solana Seeker. It checks a token before you buy it, shows the market with real CoinGecko data, and lets you pay, get paid, buy, sell and earn from one wallet. Wallet connection and signing go through Mobile Wallet Adapter, so Wose never holds your keys.
 
-Wose is a native Android app for Solana Seeker, built for the [Long Tail: Seeker Mobile Apps with Coingecko Data](https://superteam.fun/earn/listing/long-tail-seeker-mobile-apps-with-coingecko-data) track.
-
-## Features
-
-- **Scan before you buy.** Point the camera at a token QR code (a bare address, a `solana:` URI or a URL containing an address), or paste an address.
-- **Plain-English risk check.** Liquidity, trading age, top-10 holder share, largest holder, mint authority, freeze authority, honeypot flag and recent sell pressure. Each signal is rated OK, Caution, High risk or Unknown, with a one-line explanation and an overall verdict.
-- **Buy in the app.** Enter an amount of SOL. Jupiter builds the swap, your wallet signs it through Mobile Wallet Adapter, and Jupiter lands it on mainnet.
-- **Portfolio.** SOL, SPL and Token-2022 balances for the connected wallet, priced by CoinGecko, with a total value.
-
-No demo mode and no mock data. Every screen shows live mainnet data. If a request fails, the app shows the real error.
+Built for the Superteam Earn "Long Tail: Seeker Mobile Apps with CoinGecko data" hackathon.
 
 ## Repository layout
 
-| Path | What it is |
-| --- | --- |
-| `wose/` | The Android app (Expo, React Native, Solana Kit, Mobile Wallet Adapter, Uniwind) |
-| `worker/` | Backend proxy on Cloudflare Workers. Holds the CoinGecko key and calls CoinGecko and Jupiter. |
-| `design/` | Logo and icon sources (SVG and PNG) |
+| Folder | What it is |
+|---|---|
+| `wose/` | The Expo / React Native Android app (Expo 58, React Native 0.88, `@solana/kit`, Mobile Wallet Adapter). See [wose/README.md](wose/README.md). |
+| `worker/` | Cloudflare Worker backend. Keeps the CoinGecko key off the phone, runs the safety checks, builds transactions and sends price alerts. |
+| `design/` | Logo and icon sources. |
 
-## How CoinGecko API is used
+## Features
 
-All CoinGecko calls go through the Worker (`worker/src/index.ts`). The app never sees the API key. The Worker uses these onchain endpoints on the Solana network:
+- **Discover:** your wallet today (balance, today's change, what moved, PnL, security), movers (trending, hot, gainers, losers), sectors and crypto news.
+- **Market:** crypto (trending, new, top volume), tokenized stocks (xStocks) and tokenized commodities that trade on Solana. A star icon opens your watchlist.
+- **Token screen:** price chart from 1 hour to 1 year, overview, safety, activity and about tabs, a buy and sell dock, price alerts and a shareable image card.
+- **Safety check:** one verdict built from the token's onchain rules (mint and freeze authority, Token-2022 extensions), copycat and honeypot checks, liquidity, pool age, holder concentration, creator holding and locked liquidity.
+- **Swap:** Jupiter orders. Before you sign, the exact transaction is simulated and reviewed. Unsafe buys are blocked and risky ones need a hold to confirm.
+- **Wallet:** holdings priced by CoinGecko, PnL, and a security scan that finds token approvals (with Revoke), risky or frozen tokens and rent you can reclaim.
+- **Pay and receive:** request any SOL or SPL token with a Solana Pay QR or a blink link. Payers can pay with any token they hold. Payments are confirmed onchain by reference key.
+- **Blinks:** open any Solana Action. Wose simulates the transaction and checks it for wallet-drainer instructions before you sign.
+- **Buy and sell:** choose a token and country, then a payment or payout method (mobile money, bank, card, ACH, cash), then a matching provider (Centiiv, MoneyGram, MoonPay, Coinbase, Paybis, Alchemy Pay).
+- **Earn:** lending and liquid staking rates on Solana.
+- **Alerts:** push notifications when a token rises above, falls below or drops by a set percentage, or when its liquidity falls.
+- **Light and dark mode:** follows the phone or can be set in Profile.
 
-| Endpoint | Used for |
-| --- | --- |
-| `GET /onchain/networks/solana/tokens/{address}` | Name, symbol, price, market cap, FDV, 24h volume, total liquidity |
-| `GET /onchain/networks/solana/tokens/{address}/info` | Mint and freeze authority, honeypot flag, holder distribution (top 10 share), GT score |
-| `GET /onchain/networks/solana/tokens/{address}/top_holders` | Largest single holder share |
-| `GET /onchain/networks/solana/tokens/{address}/pools` | Pool creation dates (trading age) and top pools |
-| `GET /onchain/networks/solana/tokens/{address}/trades` | Recent buy and sell volume (sell pressure) |
-| `GET /onchain/networks/solana/tokens/multi/{addresses}` | Prices and metadata for portfolio holdings |
+## How CoinGecko data is used
 
-The thresholds that turn raw data into OK, Caution and High risk are config values in `worker/wrangler.toml`, not values in code. CoinGecko is credited on every screen that shows its data.
+All market data comes from the CoinGecko Pro API through the Worker: onchain token and pool data (prices, OHLCV charts, liquidity, holders, trades, safety fields), coin markets and categories (stocks, commodities, sectors, stablecoins, memes, liquid staking), wallet PnL, news and fiat rates for local-currency prices. CoinGecko is credited next to the data on every screen.
+
+The app shows no mock data and no fallbacks. When data is missing it shows as missing, and when a call fails the real error is shown.
 
 ## How Solana Mobile is used
 
-- The app was scaffolded with `npx solana-mobile@latest create` from the `expo-kit-uniwind` template.
-- **Mobile Wallet Adapter** (`@wallet-ui/react-native-kit`) handles connect, disconnect and transaction signing. The buy flow decodes Jupiter's swap transaction with `@solana/kit`, sends it to the wallet for signing over MWA, and submits the signed transaction.
-- **Solana RPC** (mainnet) reads the connected wallet's SOL and token-account balances for the portfolio.
-- It is native Android only. It is not a web app or a wrapped PWA.
+- Mobile Wallet Adapter for connecting and signing (swaps, payments, blinks, revokes).
+- Solana Pay transfer requests and Solana Actions for payment requests.
+- Solana RPC for balances, token accounts, simulation and payment verification.
 
-## Architecture
+## Running it
 
-```
-Android app (wose/)
-  |  camera QR / paste  ->  token screen  ->  MWA sign
-  v
-Cloudflare Worker (worker/)          Solana RPC (balances)
-  |-- CoinGecko onchain API (key stored as a Worker secret)
-  '-- Jupiter Swap API v2 (/order, /execute)
-```
-
-Worker endpoints:
-
-| Endpoint | Purpose |
-| --- | --- |
-| `GET /health` | Liveness check |
-| `GET /v1/token/{mint}/check` | Full risk check for one token |
-| `GET /v1/tokens?addresses=a,b,c` | Prices for up to 30 tokens |
-| `GET /v1/swap/order` | Jupiter swap order for the connected wallet |
-| `POST /v1/swap/execute` | Submit the wallet-signed swap |
-
-## Setup
-
-### Requirements
-
-- Node.js 20 or later
-- Android SDK and JDK 17 (for building the app)
-- A Cloudflare account (free) for the Worker
-- A CoinGecko API key
-- An Android device or emulator with a Mobile Wallet Adapter wallet (Phantom, Solflare, or the Seeker wallet). The [Fake Wallet](https://docs.solanamobile.com) works for testing connect and sign.
-
-### 1. Deploy the Worker
+### Worker
 
 ```bash
 cd worker
 npm install
-npx wrangler login
-npx wrangler secret put COINGECKO_API_KEY
-# optional, for higher Jupiter rate limits:
-npx wrangler secret put JUPITER_API_KEY
-npx wrangler deploy
+cp .dev.vars.example .dev.vars   # add your CoinGecko Pro key
+npx wrangler dev
 ```
 
-For local development, copy `.dev.vars.example` to `.dev.vars`, fill in the key, and run `npx wrangler dev`.
+Deploy with `npx wrangler deploy` after setting secrets with `npx wrangler secret put COINGECKO_API_KEY`. Settings and thresholds are vars in `worker/wrangler.toml`. Ramp providers stay "not set up" until their own keys are added as secrets.
 
-### 2. Configure the app
-
-```bash
-cd wose
-cp .env.example .env
-```
-
-| Variable | Value |
-| --- | --- |
-| `EXPO_PUBLIC_API_URL` | Your deployed Worker URL, for example `https://wose-proxy.<subdomain>.workers.dev` |
-| `EXPO_PUBLIC_SOLANA_RPC_URL` | A Solana mainnet RPC URL. A dedicated provider (Helius, Triton) is recommended over the rate-limited public endpoint. |
-
-The app stops at startup with a clear error if either variable is missing.
-
-### 3. Run on Android
+### App
 
 ```bash
 cd wose
 npm install
-npm run android
+cp .env.example .env              # set EXPO_PUBLIC_API_URL to your Worker URL
+npx expo run:android
 ```
 
-This builds a development client and installs it on the connected device or emulator.
+The app needs a development build (not Expo Go) because it uses native modules such as Mobile Wallet Adapter and the camera.
 
-## APK
+## Secrets
 
-The installable APK will be linked here from a GitHub release.
-
-## Screenshots
-
-To be added.
-
-## License
-
-MIT
+The CoinGecko key and all provider keys live only in Worker secrets. Nothing secret ships in the app or is committed to this repository.
