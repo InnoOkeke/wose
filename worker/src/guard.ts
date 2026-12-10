@@ -15,7 +15,8 @@ export interface Finding {
 }
 
 export interface GuardEnv {
-  SOLANA_RPC_URL: string
+  SOLANA_RPC_URL?: string
+  SOLANA_RPC_URL_VAR: string
   CG_NETWORK: string
   TRANSFER_FEE_WARN_BPS: string
   TRANSFER_FEE_BLOCK_BPS: string
@@ -57,11 +58,11 @@ function num(v: unknown): number | null {
 }
 
 export async function rpc<T>(env: GuardEnv, method: string, params: unknown[]): Promise<T> {
-  if (!env.SOLANA_RPC_URL) throw new GuardError(500, 'SOLANA_RPC_URL is not set on the Worker')
+  if (!env.SOLANA_RPC_URL && !env.SOLANA_RPC_URL_VAR) throw new GuardError(500, 'SOLANA_RPC_URL is not set on the Worker')
   // Retry the same request when the RPC rate-limits us. The answer is never substituted.
   let res: Response | null = null
   for (let attempt = 0; attempt <= RPC_RETRIES; attempt++) {
-    res = await fetch(env.SOLANA_RPC_URL, {
+    res = await fetch(env.SOLANA_RPC_URL || env.SOLANA_RPC_URL_VAR!, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),

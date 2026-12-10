@@ -10,6 +10,8 @@ import { commodities, discover, news } from './discover'
 import { blinkTransaction, resolveBlink, sendSigned, serveSelf } from './blink'
 import { ACTION_CORS, ACTIONS_JSON, buildPay, describePay } from './payblink'
 import { ICON_PNG_BASE64 } from './icon'
+import { RPC_CORS } from './rpccors'
+import { SOLANA_RPC_URL } from './secret-rpc'
 import { pickerLists, PickerEnv } from './picker'
 import { rampProviders, rampQuote, rampSession } from './ramp'
 import { earn, EarnEnv } from './earn'
@@ -614,6 +616,44 @@ export default {
     try {
       const url = new URL(request.url)
       serveSelf(url.origin, (r) => this.fetch(r, env))
+
+      // Solana RPC proxy. The app sends JSON-RPC requests here so the RPC key stays on the Worker.
+      // Read-only methods only; anything that moves funds or changes accounts is refused.
+      if (url.pathname === '/rpc') {
+        if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: RPC_CORS })
+        if (request.method !== 'POST') return new Response(JSON.stringify({ error: 'POST only' }), { status: 405, headers: { ...RPC_CORS, 'content-type': 'application/json' } })
+        let body: { method?: unknown }
+        try {
+          body = (await request.json()) as { method?: unknown }
+        } catch {
+          return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, error: { message: 'Unreadable body' } }), { status: 400, headers: { ...RPC_CORS, 'content-type': 'application/json' } })
+        }
+        const method = typeof body?.method === 'string' ? body.method : ''
+        const READ_ONLY = new Set([
+          'getBalance', 'getAccountInfo', 'getMultipleAccounts', 'getTokenAccountsByOwner', 'getProgramAccounts',
+          'getTokenLargestAccounts', 'getSignaturesForAddress', 'getTransaction', 'getLatestBlockhash', 'getSlot',
+          'getEpochInfo', 'getBlockHeight', 'getVersion', 'getHealth', 'getTokenSupply', 'getInflationRate',
+        ])
+        if (!READ_ONLY.has(method)) {
+          return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, error: { message: `${method} is not allowed through this proxy. Wose sends transactions through signed endpoints only.` } }), { status: 403, headers: { ...RPC_CORS, 'content-type': 'application/json' } })
+        }
+        let upstream: Response
+        try {
+          upstream = await fetch(SOLANA_RPC_URL(env), {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+            cf: { cacheTtl: 0, cacheEverything: false },
+          })
+        } catch (e) {
+          return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, error: { message: `RPC proxy could not reach the Solana node: ${e instanceof Error ? e.message : String(e)}` } }), { status: 502, headers: { ...RPC_CORS, 'content-type': 'application/json' } })
+        }
+        if (!upstream.ok) {
+          const text = await upstream.text()
+          return new Response(text, { status: upstream.status === 429 ? 429 : 502, headers: { ...RPC_CORS, 'content-type': 'application/json', 'cache-control': 'no-store' } })
+        }
+        return new Response(upstream.body, { status: upstream.status, headers: { ...RPC_CORS, 'content-type': 'application/json', 'cache-control': 'no-store' } })
+      }
 
       if (url.pathname === '/health') return json({ ok: true })
 

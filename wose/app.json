@@ -48,6 +48,7 @@
         }
       ],
       "expo-image",
+      "./plugins/withReleaseSigning",
       "expo-web-browser",
       "expo-font",
       [
