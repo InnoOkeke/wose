@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons'
+import { useMobileWallet } from '@wallet-ui/react-native-kit'
 import { Image } from 'expo-image'
 import * as ImagePicker from 'expo-image-picker'
 import { useRouter } from 'expo-router'
@@ -7,13 +8,17 @@ import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Button, GUTTER, Group, GroupFooter, GroupHeader, NavBar, Row, Segmented, Tap } from '../components/primitives'
 import { saveProfile, useProfile } from '../lib/profile'
+import { useSeekerVerification, useSkrDomain } from '../lib/seeker'
 import { colors, setThemePref, themePref, type, font, W } from '../theme'
 import { formatError } from '../utils/format-error'
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets()
   const router = useRouter()
+  const { account } = useMobileWallet()
   const { profile, ready } = useProfile()
+  const { result: sgt, busy: sgtBusy, error: sgtError, verify: verifySgt } = useSeekerVerification(account?.address)
+  const skrDomain = useSkrDomain(account?.address)
   const [name, setName] = useState('')
   const [avatarUri, setAvatarUri] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -99,6 +104,40 @@ export default function ProfileScreen() {
           ]}
         />
         <GroupFooter text="System follows your phone's setting. Changing this reloads Wose." />
+
+        <GroupHeader title="Seeker" />
+        {account ? (
+          <>
+            <Group>
+              {skrDomain ? <Row title=".skr domain" value={skrDomain} /> : null}
+              <Row
+                divider={!!skrDomain}
+                icon={sgt?.verified ? 'shield-checkmark' : 'phone-portrait-outline'}
+                iconColor={sgt?.verified ? colors.up : colors.accent}
+                iconBg={sgt?.verified ? colors.upSoft : colors.fill}
+                title={sgt?.verified ? 'Seeker verified' : sgt ? 'No Seeker Genesis Token' : 'Seeker Genesis Token'}
+                subtitle={
+                  sgt?.verified
+                    ? `${sgt.mintAddresses.length} Seeker Genesis Token${sgt.mintAddresses.length === 1 ? '' : 's'}`
+                    : sgt
+                      ? 'Not found in this wallet on mainnet'
+                      : 'Sign in with your wallet to verify Seeker ownership'
+                }
+              />
+            </Group>
+            {sgtError ? <Text style={styles.error}>{sgtError}</Text> : null}
+            <View style={{ paddingHorizontal: GUTTER, marginTop: 12 }}>
+              <Button
+                title={sgt?.verified ? 'Re-check Seeker' : sgt ? 'Check again' : 'Verify Seeker'}
+                kind="tinted"
+                busy={sgtBusy}
+                onPress={() => void verifySgt()}
+              />
+            </View>
+          </>
+        ) : (
+          <GroupFooter text="Connect a wallet on the Wallet tab to verify your Seeker Genesis Token or .skr domain." />
+        )}
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
         <View style={{ paddingHorizontal: GUTTER, marginTop: 28 }}>

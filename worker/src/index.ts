@@ -1,5 +1,5 @@
 import { copycatFinding, devHoldingFinding, Finding, FindingGroup, FindingLevel, GuardEnv, GuardError, GuardLevel, mintFindings, readMint, shortfallFinding, simulate, tradeFindings } from './guard'
-import { AlertError, AlertsEnv, createAlert, deleteAlert, listAlerts, runAlerts } from './alerts'
+import { AlertError, AlertsEnv, createAlert, deleteAlert, deleteWatchdog, getWatchdog, listAlerts, runAlerts, setWatchdog } from './alerts'
 import { FlowEnv, poolFlow, recordLiquidity } from './flow'
 import { fiatCurrencies, usdcIn } from './fiat'
 import { walletPnl } from './pnl'
@@ -16,8 +16,9 @@ import { pickerLists, PickerEnv } from './picker'
 import { rampProviders, rampQuote, rampSession } from './ramp'
 import { earn, EarnEnv } from './earn'
 import { earnTx } from './earntx'
+import { issueSeekerNonce, resolveSeekerDomain, SeekerEnv, verifySeekerUser } from './seeker'
 
-export interface Env extends GuardEnv, AlertsEnv, FlowEnv, PickerEnv, EarnEnv {
+export interface Env extends GuardEnv, AlertsEnv, FlowEnv, PickerEnv, EarnEnv, SeekerEnv {
   COMMODITIES_CATEGORY: string
   DISCOVER_TOP: string
   USDC_COIN_ID: string
@@ -707,6 +708,22 @@ export default {
         return json(await earnTx((p) => cg(env, p), env, await request.json().catch(() => null)))
       }
 
+      if (url.pathname === '/v1/seeker/nonce') {
+        requireMethod(request, 'POST')
+        return json(await issueSeekerNonce(env, url))
+      }
+
+      if (url.pathname === '/v1/seeker/verify') {
+        requireMethod(request, 'POST')
+        return json(await verifySeekerUser(env, await request.json().catch(() => null)))
+      }
+
+      const sd = url.pathname.match(/^\/v1\/seeker\/domain\/([^/]+)$/)
+      if (sd) {
+        requireMethod(request, 'GET')
+        return json(await resolveSeekerDomain(env, sd[1]))
+      }
+
       if (url.pathname === '/v1/ramp/quote') {
         requireMethod(request, 'POST')
         return json(await rampQuote(env as never, await request.json().catch(() => null)))
@@ -731,6 +748,13 @@ export default {
       if (al) {
         requireMethod(request, 'DELETE')
         return json(await deleteAlert(env, url.searchParams.get('pushToken') ?? '', al[1]))
+      }
+
+      if (url.pathname === '/v1/watchdog') {
+        if (request.method === 'POST') return json(await setWatchdog((p) => cg(env, p), env, request))
+        if (request.method === 'DELETE') return json(await deleteWatchdog(env, url.searchParams.get('pushToken') ?? ''))
+        requireMethod(request, 'GET')
+        return json(await getWatchdog(env, url.searchParams.get('pushToken') ?? ''))
       }
 
       if (url.pathname === '/v1/health') {

@@ -23,9 +23,11 @@ import {
   Tap,
 } from '../../components/primitives'
 import { TokenRow } from '../../components/rows'
+import { SeekerCard } from '../../components/SeekerCard'
 import { api } from '../../lib/api'
 import { signed, summary } from '../../lib/movers'
 import { summarize, useHoldings } from '../../lib/portfolio'
+import { useSkrDomain } from '../../lib/seeker'
 import { amount, pct, price, shortAddress, usd } from '../../lib/format'
 import { useAsync } from '../../lib/hooks'
 import { allocation, colors, type, dockSpace, font, W } from '../../theme'
@@ -99,6 +101,7 @@ export default function Wallet() {
   const owner = account?.address
 
   const data = useHoldings()
+  const skrDomain = useSkrDomain(owner)
 
   const pnl = useAsync(() => api.pnl(owner as string), [owner], !!owner)
 
@@ -131,7 +134,9 @@ export default function Wallet() {
           style={styles.addr}
         >
           <View style={styles.addrDot} />
-          <Text style={styles.addrText}>{account.label ?? shortAddress(account.address, 5)}</Text>
+          <Text style={styles.addrText}>
+            {skrDomain ? `${skrDomain} · ${shortAddress(account.address, 4)}` : (account.label ?? shortAddress(account.address, 5))}
+          </Text>
           <Ionicons name={copied ? 'checkmark' : 'copy-outline'} size={13} color={colors.inkSoft} />
         </Tap>
         <Text style={styles.total}>{data.data ? usd(total) : ' '}</Text>
@@ -220,6 +225,8 @@ export default function Wallet() {
         </>
       ) : null}
 
+      <SeekerCard holdings={data.data} />
+
       <Group style={{ marginTop: 22 }}>
         <Row
           icon="shield-checkmark-outline"
@@ -227,6 +234,22 @@ export default function Wallet() {
           subtitle="Check approvals, risky tokens and SOL you can reclaim"
           chevron
           onPress={() => router.push('/health')}
+        />
+        <Row
+          divider
+          icon="sparkles-outline"
+          title="Sweep dust & unlock rent"
+          subtitle="Swap leftover small tokens to SOL and close emptied accounts"
+          chevron
+          onPress={() => router.push('/sweep')}
+        />
+        <Row
+          divider
+          icon="notifications-outline"
+          title="Holdings watchdog"
+          subtitle="Auto-alert on 24h crashes or pool liquidity drains"
+          chevron
+          onPress={() => router.push('/alerts')}
         />
       </Group>
 

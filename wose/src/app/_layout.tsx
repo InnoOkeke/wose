@@ -20,7 +20,7 @@ import { Stack, useRouter } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import * as SystemUI from 'expo-system-ui'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { Text } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import '../lib/notifications'
@@ -52,12 +52,30 @@ export default function Layout() {
     void SystemUI.setBackgroundColorAsync(colors.bg)
   }, [])
 
-  // Tapping an alert notification opens that token, ready to trade.
+  // Tapping an alert notification (or its Buy / Sell / Check safety action) opens that token.
   const router = useRouter()
   const last = Notifications.useLastNotificationResponse()
+  const handledNotif = useRef<string | null>(null)
   useEffect(() => {
-    const mint = last?.notification.request.content.data?.mint
-    if (loaded && typeof mint === 'string') router.push({ pathname: '/token/[mint]', params: { mint } })
+    if (!loaded || !last) return
+    const id = `${last.notification.request.identifier}:${last.actionIdentifier}`
+    if (handledNotif.current === id) return
+    const data = last.notification.request.content.data as { mint?: unknown; kind?: unknown } | undefined
+    const mint = data?.mint
+    if (typeof mint !== 'string') return
+    handledNotif.current = id
+
+    const params: { mint: string; tab?: string; action?: string } = { mint }
+    if (last.actionIdentifier === 'buy' || last.actionIdentifier === 'sell') {
+      params.action = last.actionIdentifier
+    } else if (last.actionIdentifier === 'safety') {
+      params.tab = 'safety'
+    } else if (data?.kind === 'liquidity_below') {
+      params.tab = 'safety'
+    } else if (data?.kind === 'price_above' || data?.kind === 'price_below') {
+      params.action = 'buy'
+    }
+    router.push({ pathname: '/token/[mint]', params })
   }, [last, loaded, router])
 
   useEffect(() => {
@@ -79,6 +97,7 @@ export default function Layout() {
           <Stack.Screen name="stock/[id]" />
           <Stack.Screen name="profile" />
           <Stack.Screen name="health" />
+          <Stack.Screen name="sweep" />
           <Stack.Screen name="alerts" />
           <Stack.Screen name="pay" />
           <Stack.Screen name="receive" />

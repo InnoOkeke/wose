@@ -4,11 +4,11 @@ import * as Haptics from 'expo-haptics'
 import { useRouter } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
 import { useEffect, useRef, useState } from 'react'
-import { Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native'
+import { AppState, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native'
 import QRCode from 'react-native-qrcode-svg'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CurrencyPicker } from '../components/CurrencyPicker'
-import { Attribution, Button, EmptyState, ErrorState, GUTTER, Group, GroupFooter, NavBar, Row, Segmented, TokenLogo } from '../components/primitives'
+import { Attribution, Button, EmptyState, ErrorState, GUTTER, Group, GroupFooter, NavBar, Row, Segmented, Tap, TokenLogo } from '../components/primitives'
 import { PickedToken, TokenPicker } from '../components/TokenPicker'
 import { toBaseUnits } from '../lib/address'
 import { api } from '../lib/api'
@@ -16,7 +16,7 @@ import { API_URL, SOL_MINT } from '../lib/config'
 import { money, useCurrency } from '../lib/currency'
 import { amount as fmtAmount, shortAddress } from '../lib/format'
 import { useAsync } from '../lib/hooks'
-import { writeLinkToTag } from '../lib/nfc'
+import { isHceSupported, nfcStatus, onHceRead, openNfcSettings, startHceShare, stopHceShare, writeLinkToTag } from '../lib/nfc'
 import { checkPayment, PayStatus } from '../lib/payVerify'
 import { useProfile } from '../lib/profile'
 import { blinkQr, blinkWebLink, buildPayBlinkUrl, buildPayUrl, newReference } from '../lib/solanaPay'
@@ -53,10 +53,62 @@ export default function Receive() {
   const [status, setStatus] = useState<PayStatus>({ state: 'waiting' })
   const [pollError, setPollError] = useState<string | null>(null)
   const [nfc, setNfc] = useState<'idle' | 'writing' | 'done' | string>('idle')
+  const [hceState, setHceState] = useState<'idle' | 'active' | 'tapped' | 'off' | 'unsupported'>('idle')
+  const [resumeTick, setResumeTick] = useState(0)
   const timer = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const rate = useAsync(() => api.usdcIn(currency as string), [currency], !!currency)
   const meta = useAsync(async () => (await api.tokens([token!.mint])).tokens[0] ?? null, [token?.mint], !!token)
+
+  // Re-check NFC state when returning from Android settings.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') setResumeTick((t) => t + 1)
+    })
+    return () => sub.remove()
+  }, [])
+
+  // Broadcast the active payment link via Android HCE so tapping another phone transfers it directly.
+  const shareUrl = req ? (qrKind === 'pay' ? req.url : blinkQr(req.blinkUrl)) : null
+  useEffect(() => {
+    if (!shareUrl || status.state !== 'waiting' || nfc === 'writing') {
+      setHceState('idle')
+      void stopHceShare()
+      return
+    }
+    let active = true
+    let unsub: (() => void) | null = null
+    void (async () => {
+      if (!(await isHceSupported())) {
+        if (active) setHceState('unsupported')
+        return
+      }
+      if ((await nfcStatus()) !== 'ready') {
+        if (active) setHceState('off')
+        return
+      }
+      const ok = await startHceShare(shareUrl)
+      if (!active) {
+        if (ok) void stopHceShare()
+        return
+      }
+      if (!ok) {
+        setHceState('off')
+        return
+      }
+      setHceState('active')
+      unsub = onHceRead(() => {
+        if (!active) return
+        setHceState('tapped')
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+      })
+    })()
+    return () => {
+      active = false
+      unsub?.()
+      void stopHceShare()
+    }
+  }, [shareUrl, status.state, nfc, resumeTick])
 
   // Watch the chain for this request's reference until it's paid.
   useEffect(() => {
@@ -139,6 +191,22 @@ export default function Receive() {
               ) : status.state === 'invalid' ? (
                 <Text style={[styles.waitingText, { color: colors.down, marginTop: 12 }]}>{status.reason}</Text>
               ) : null}
+              {status.state === 'waiting' && hceState === 'active' ? (
+                <View style={styles.nfcPill}>
+                  <Ionicons name="radio-outline" size={15} color={colors.inkSoft} />
+                  <Text style={styles.nfcPillText}>Tap another phone to pay</Text>
+                </View>
+              ) : status.state === 'waiting' && hceState === 'tapped' ? (
+                <View style={[styles.nfcPill, { backgroundColor: colors.upSoft }]}>
+                  <Ionicons name="checkmark-circle" size={15} color={colors.up} />
+                  <Text style={[styles.nfcPillText, { color: colors.up }]}>Tapped! Waiting for payment…</Text>
+                </View>
+              ) : status.state === 'waiting' && hceState === 'off' ? (
+                <Tap onPress={() => void openNfcSettings()} style={styles.nfcPill}>
+                  <Ionicons name="radio-outline" size={15} color={colors.accent} />
+                  <Text style={[styles.nfcPillText, { color: colors.accent }]}>NFC is off · Turn on to tap-to-pay</Text>
+                </Tap>
+              ) : null}
               {pollError ? <Text style={styles.error}>{pollError}</Text> : null}
             </View>
 
@@ -158,7 +226,8 @@ export default function Receive() {
                   busy={nfc === 'writing'}
                   onPress={() => {
                     setNfc('writing')
-                    writeLinkToTag(req.url)
+                    void stopHceShare()
+                      .then(() => writeLinkToTag(shareUrl ?? req.url))
                       .then(() => {
                         setNfc('done')
                         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
@@ -263,6 +332,8 @@ const styles = StyleSheet.create({
   waiting: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14 },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.warn },
   waitingText: { ...type.subhead, fontFamily: font.semibold, color: colors.inkSoft, textAlign: 'center', paddingHorizontal: 24 },
+  nfcPill: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.fill, paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.pill, marginTop: 10 },
+  nfcPillText: { ...type.footnote, fontFamily: font.semibold, color: colors.inkSoft },
   error: { ...type.footnote, color: colors.down, marginTop: 8, paddingHorizontal: 24, textAlign: 'center' },
   paid: { alignItems: 'center', paddingVertical: 20 },
   paidTitle: { ...type.title1, color: colors.ink, marginTop: 8 },

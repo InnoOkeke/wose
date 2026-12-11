@@ -233,6 +233,21 @@ export interface PriceAlert {
   createdAt: number
 }
 
+export interface WatchdogToken {
+  mint: string
+  symbol: string
+  baselineLiqUsd: number | null
+}
+
+export interface Watchdog {
+  device: string
+  owner: string
+  dropPct: number
+  liqDropPct: number
+  tokens: WatchdogToken[]
+  updatedAt: number
+}
+
 export type FlowWindow = 'm5' | 'h1' | 'h6' | 'h24'
 
 export interface PoolFlow {
@@ -346,6 +361,12 @@ export interface PickerSection {
 export interface EarnRow {
   id: string
   kind: 'lending' | 'staking'
+  // jupiter / kamino: deposit and withdraw in the app. swap: stake by swapping. null: view only.
+  venue: 'jupiter' | 'kamino' | 'swap' | null
+  decimals: number | null
+  receiptMint: string | null
+  assetPerReceipt: number | null
+  vault: string | null
   protocol: string
   protocolUrl: string | null
   symbol: string
@@ -359,6 +380,24 @@ export interface EarnRow {
   stablecoin: boolean
   mint: string | null
   imageUrl: string | null
+}
+
+export interface SiwsPayload {
+  chainId: 'solana:mainnet'
+  domain: string
+  expirationTime: string
+  issuedAt: string
+  nonce: string
+  statement: string
+  uri: string
+  version: '1'
+}
+
+export interface SeekerVerification {
+  verified: boolean
+  address: string
+  mintAddresses: string[]
+  verifiedAt: number
 }
 
 export type RampMode = 'buy' | 'sell'
@@ -427,6 +466,8 @@ export const api = {
   stocks: () => request<{ stocks: Stock[] }>('/v1/stocks'),
   picker: () => request<{ sections: PickerSection[] }>('/v1/picker'),
   earn: () => request<{ rows: EarnRow[]; updatedAt: number; attribution: string }>('/v1/earn'),
+  earnTx: (p: { id: string; action: 'deposit' | 'withdraw'; account: string; amount?: string; all?: boolean; shares?: string }) =>
+    request<BlinkTx>('/v1/earn/tx', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(p) }),
   rampProviders: () => request<{ providers: RampProvider[]; achCountries: string[] }>('/v1/ramp/providers'),
   rampQuote: (p: { provider: string; mode: RampMode; fiat: string; asset: string; amount: string }) =>
     request<RampQuote>('/v1/ramp/quote', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(p) }),
@@ -458,6 +499,12 @@ export const api = {
     request<{ alert: PriceAlert }>('/v1/alerts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(p) }),
   deleteAlert: (pushToken: string, id: string) =>
     request<{ deleted: string }>(`/v1/alerts/${id}?pushToken=${encodeURIComponent(pushToken)}`, { method: 'DELETE' }),
+  watchdog: (pushToken: string) =>
+    request<{ watchdog: Watchdog | null }>(`/v1/watchdog?pushToken=${encodeURIComponent(pushToken)}`),
+  setWatchdog: (p: { pushToken: string; owner: string; tokens: { mint: string; symbol: string }[]; dropPct?: number; liqDropPct?: number }) =>
+    request<{ watchdog: Watchdog }>('/v1/watchdog', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(p) }),
+  deleteWatchdog: (pushToken: string) =>
+    request<{ deleted: boolean }>(`/v1/watchdog?pushToken=${encodeURIComponent(pushToken)}`, { method: 'DELETE' }),
   sectors: () => request<{ sectors: Sector[]; minMarketCapUsd: number }>('/v1/sectors'),
   sectorCoins: (id: string) => request<{ id: string; coins: Stock[] }>(`/v1/sectors/${id}`),
   flow: (pool: string, token: string) => request<PoolFlow>(`/v1/flow?pool=${pool}&token=${token}`),
@@ -488,6 +535,14 @@ export const api = {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(p),
     }),
+  seekerNonce: () => request<SiwsPayload>('/v1/seeker/nonce', { method: 'POST' }),
+  seekerVerify: (p: { address: string; nonce: string; signature: number[]; signedMessage: number[] }) =>
+    request<SeekerVerification>('/v1/seeker/verify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(p),
+    }),
+  seekerDomain: (address: string) => request<{ address: string; domain: string | null }>(`/v1/seeker/domain/${address}`),
 }
 
 // Fetches token info for any number of mints in batches of 30.

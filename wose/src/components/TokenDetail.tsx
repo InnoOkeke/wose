@@ -4,7 +4,7 @@ import * as Clipboard from 'expo-clipboard'
 import * as Haptics from 'expo-haptics'
 import { useRouter } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { api, ChartPoint, GuardLevel, Timeframe, TIMEFRAMES, TokenCheck } from '../lib/api'
@@ -169,7 +169,7 @@ function LoadingSkeleton() {
   )
 }
 
-export function TokenDetail({ mint, title, reference, initialTab }: { mint: string; title?: string; reference?: Reference; initialTab?: string }) {
+export function TokenDetail({ mint, title, reference, initialTab, initialAction }: { mint: string; title?: string; reference?: Reference; initialTab?: string; initialAction?: 'buy' | 'sell' }) {
   const insets = useSafeAreaInsets()
   const router = useRouter()
   const { account, client } = useMobileWallet()
@@ -201,6 +201,21 @@ export function TokenDetail({ mint, title, reference, initialTab }: { mint: stri
     () => (c ? { mint: c.mint, symbol: c.symbol, decimals: c.decimals, imageUrl: c.imageUrl, priceUsd: c.priceUsd ? Number(c.priceUsd) : null } : null),
     [c],
   )
+  const autoOpened = useRef(false)
+  useEffect(() => {
+    autoOpened.current = false
+  }, [mint, initialAction])
+  useEffect(() => {
+    if (!initialAction || autoOpened.current || !swapToken) return
+    if (initialAction === 'buy') {
+      if (!guard.data) return
+      autoOpened.current = true
+      if (guard.data.gate !== 'block') setSheet('buy')
+      return
+    }
+    autoOpened.current = true
+    setSheet('sell')
+  }, [initialAction, swapToken, guard.data])
   // Stocks show CoinGecko's coin description; other tokens show the onchain token description.
   const aboutText = reference ? reference.description : (c?.description ?? null)
   const gap = reference?.priceUsd && c?.priceUsd ? ((Number(c.priceUsd) - reference.priceUsd) / reference.priceUsd) * 100 : null
@@ -438,6 +453,7 @@ export function TokenDetail({ mint, title, reference, initialTab }: { mint: stri
             symbol={c.symbol}
             priceUsd={c.priceUsd ? Number(c.priceUsd) : null}
             liquidityUsd={c.liquidityUsd}
+            avgBuyUsd={myPnl?.avgBuyUsd ?? null}
           />
           <ShareSheet
             visible={shareOpen}

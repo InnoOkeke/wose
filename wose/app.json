@@ -49,6 +49,7 @@
       ],
       "expo-image",
       "./plugins/withReleaseSigning",
+      "./plugins/withNfcHce",
       "expo-web-browser",
       "expo-font",
       [

@@ -17,7 +17,9 @@ export default function Earn() {
   const router = useRouter()
   const [kind, setKind] = useState<Kind>('lending')
   const res = useAsync(() => api.earn(), [])
-  const rows = (res.data?.rows ?? []).filter((r) => r.kind === kind).sort((a, b) => (b.apy ?? 0) - (a.apy ?? 0))
+  const rows = (res.data?.rows ?? [])
+    .filter((r) => r.kind === kind)
+    .sort((a, b) => Number(b.venue !== null) - Number(a.venue !== null) || (b.apy ?? 0) - (a.apy ?? 0))
 
   return (
     <ScrollView
@@ -73,6 +75,7 @@ function Opportunity({ row, first, onPress }: { row: EarnRow; first: boolean; on
             </Text>
             <Text style={styles.sub} numberOfLines={1}>
               {row.protocol} · TVL {compact(row.tvlUsd)}
+              {row.venue === 'jupiter' || row.venue === 'kamino' ? ' · In-app' : row.venue === 'swap' ? ' · Swap in app' : ''}
             </Text>
           </View>
           <View style={{ alignItems: 'flex-end' }}>

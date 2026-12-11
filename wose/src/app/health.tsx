@@ -17,6 +17,7 @@ import {
   GroupHeader,
   HAIRLINE,
   NavBar,
+  Row,
   Separator,
   Skeleton,
   TokenLogo,
@@ -282,6 +283,16 @@ export default function HealthScreen() {
             ) : (
               <GroupFooter text="No empty token accounts holding rent." />
             )}
+
+            <Group style={{ marginTop: 14 }}>
+              <Row
+                icon="sparkles-outline"
+                title="Sweep dust & unlock more rent"
+                subtitle="Swap tiny leftover balances to SOL so their accounts can be closed too"
+                chevron
+                onPress={() => router.push('/sweep')}
+              />
+            </Group>
 
             {groups.unlisted.length ? (
               <>

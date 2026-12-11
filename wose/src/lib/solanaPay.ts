@@ -73,7 +73,7 @@ export function buildPayBlinkUrl(apiUrl: string, p: { recipient: string; amount:
 }
 
 // QR payload for a blink: wallets recognise the solana-action: prefix.
-export const blinkQr = (url: string) => `solana-action:${encodeURIComponent(url)}`
+export const blinkQr = (url: string) => `solana-action:${url}`
 
 // Opens a blink in the browser through Dialect's public renderer, so people without a blink wallet can still pay.
 export const blinkWebLink = (url: string) => `https://dial.to/?action=${encodeURIComponent(blinkQr(url))}`
